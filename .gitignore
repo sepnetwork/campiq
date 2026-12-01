@@ -30,7 +30,8 @@ next-env.d.ts
 *.p12
 
 # Local database & runtime data
-/data/
+/data/*
+!/data/seed.json.gz
 
 # Testing & coverage
 /coverage

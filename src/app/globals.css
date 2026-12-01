@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: #f7f8f2;
+  --color-surface: #fff;
+  --color-stage: #ebeee1;
+  --color-rule: #dde1d4;
+  --color-ink: #171c19;
+  --color-muted: #525a50;
+  --color-pine: #202a21;
+  --color-pine-light: #313e30;
+  --color-ember: #6b7340;
+  --color-ember-hover: #50592e;
+  --color-lime: #e1edaf;
+  --color-verified: #2c6b4f;
+  --color-ochre: #a96818;
+
+  --font-sans: var(--font-vazirmatn), "Segoe UI", Tahoma, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: 16px;
+    line-height: 1.8;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: 0;
+    line-height: 1.35;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    letter-spacing: 0;
+  }
+
+  :where(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--color-ember);
+    outline-offset: 3px;
+  }
+
+  :where(#ai-finder, #import-process) {
+    scroll-margin-top: 6rem;
+  }
+}
+
+.hero-shade {
+  background: linear-gradient(270deg, rgb(19 26 19 / 95%), rgb(19 26 19 / 79%) 37%, rgb(19 26 19 / 12%) 73%, transparent),
+    linear-gradient(0deg, rgb(19 26 19 / 43%), transparent 58%);
+}
+
+@media (max-width: 639px) {
+  .hero-shade {
+    background: linear-gradient(0deg, rgb(19 26 19 / 98%), rgb(19 26 19 / 83%) 57%, rgb(19 26 19 / 22%));
+  }
+}
+
+@keyframes fadeUpEditorial {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.reveal-editorial {
+  animation: fadeUpEditorial 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .reveal-editorial {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

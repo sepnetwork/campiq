@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { SourceCurrency } from "@/types/product";
 import { database, transaction } from "./db";
+import { sumByCurrency } from "./format";
 import { sendPaymentConfirmedEmail } from "./mailer";
 import {
   hashPaymentToken,
@@ -86,15 +88,27 @@ export async function customerOrder(code: string, phone: string) {
     [code, phone]
   );
   if (!order) return null;
-  const {
-    rows: [payment],
-  } = await db.query<Pick<Payment, "state" | "bank_ref" | "sandbox">>(
-    "SELECT state, bank_ref, sandbox FROM payments WHERE order_id = $1 ORDER BY sandbox, created_at DESC LIMIT 1",
-    [order.id]
+  const [{ rows: [payment] }, { rows: itemRows }] = await Promise.all([
+    db.query<Pick<Payment, "state" | "bank_ref" | "sandbox">>(
+      "SELECT state, bank_ref, sandbox FROM payments WHERE order_id = $1 ORDER BY sandbox, created_at DESC LIMIT 1",
+      [order.id]
+    ),
+    db.query<{ quantity: number; source_price: string | null; source_currency: SourceCurrency | null }>(
+      "SELECT quantity, source_price, source_currency FROM order_items WHERE order_id = $1",
+      [order.id]
+    ),
+  ]);
+  const sourceTotals = sumByCurrency(
+    itemRows.flatMap((row) =>
+      row.source_price != null && row.source_currency
+        ? [{ amount: Number(row.source_price), currency: row.source_currency, quantity: row.quantity }]
+        : []
+    )
   );
   return {
     code: order.code,
     totalToman: Number(order.total_toman),
+    sourceTotals,
     status: order.status,
     statusLabel: ORDER_STATUS_LABELS[order.status],
     trackingCode: order.tracking_code,

@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { MapPin, Package, Plus, Trash, PencilSimple, SignOut, CheckCircle } from "@phosphor-icons/react";
 import type { UserAddress } from "@/lib/addresses";
 import type { AuthUser } from "@/lib/user-auth";
+import type { SourceCurrency } from "@/types/product";
 import { useAuth } from "@/context/AuthContext";
-import { formatToman, toPersianDigits } from "@/lib/format";
+import { formatCurrencyTotals, formatSourcePrice, formatToman, sumByCurrency, toPersianDigits } from "@/lib/format";
 import { AddressFields, EMPTY_ADDRESS_FORM, type AddressFormValues } from "./AddressFields";
 
 export interface AccountOrderView {
@@ -33,6 +34,8 @@ export interface AccountOrderView {
     storeName: string;
     quantity: number;
     unitToman: number;
+    sourcePrice: number | null;
+    sourceCurrency: SourceCurrency | null;
   }[];
 }
 
@@ -248,7 +251,16 @@ export function AccountClient({
               </Link>
             </div>
           ) : (
-            orders.map((order) => (
+            orders.map((order) => {
+              const isPending = order.status === "pending" || order.totalToman <= 0;
+              const sourceTotals = sumByCurrency(
+                order.items.flatMap((item) =>
+                  item.sourcePrice != null && item.sourcePrice > 0 && item.sourceCurrency
+                    ? [{ amount: item.sourcePrice, currency: item.sourceCurrency, quantity: item.quantity }]
+                    : []
+                )
+              );
+              return (
               <article key={order.id} className="rounded-3xl border border-rule bg-surface p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
                   <div className="space-y-0.5">
@@ -272,7 +284,16 @@ export function AccountClient({
                         <p className="text-xs text-muted"><bdi>{item.storeName}</bdi></p>
                       </div>
                       <span className="text-xs sm:text-sm font-bold">
-                        {toPersianDigits(item.quantity)} × {formatToman(item.unitToman)}
+                        {isPending && item.sourcePrice != null && item.sourcePrice > 0 && item.sourceCurrency ? (
+                          <>
+                            {toPersianDigits(item.quantity)} ×{" "}
+                            <bdi dir="ltr">{formatSourcePrice(item.sourcePrice, item.sourceCurrency)}</bdi>
+                          </>
+                        ) : item.unitToman > 0 ? (
+                          `${toPersianDigits(item.quantity)} × ${formatToman(item.unitToman)}`
+                        ) : (
+                          `${toPersianDigits(item.quantity)} عدد`
+                        )}
                       </span>
                     </li>
                   ))}
@@ -292,8 +313,23 @@ export function AccountClient({
                     )}
                   </div>
                   <div className="space-y-1 md:text-end">
-                    <p className="text-muted">مبلغ سفارش</p>
-                    <p className="text-lg font-black text-ink">{formatToman(order.totalToman)}</p>
+                    {isPending ? (
+                      <>
+                        <p className="text-muted">مبلغ سایت مرجع</p>
+                        <p className="text-lg font-black text-ink">
+                          {sourceTotals.length > 0 ? (
+                            <bdi dir="ltr">{formatCurrencyTotals(sourceTotals)}</bdi>
+                          ) : (
+                            "در انتظار قیمت‌گذاری"
+                          )}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-muted">مبلغ سفارش</p>
+                        <p className="text-lg font-black text-ink">{formatToman(order.totalToman)}</p>
+                      </>
+                    )}
                     {order.trackingCode && (
                       <p className="text-xs text-pine font-semibold">کد رهگیری مرسوله: <bdi dir="ltr">{order.trackingCode}</bdi></p>
                     )}
@@ -305,7 +341,7 @@ export function AccountClient({
 
                 {order.status === "pending" && (
                   <p className="text-xs text-muted">
-                    این سفارش در انتظار بررسی و تأیید قیمت نهایی توسط تیم پشتیبانی است. پس از تأیید، لینک پرداخت به ایمیل شما ارسال می‌شود.
+                    این سفارش در انتظار بررسی و تأیید قیمت نهایی تومانی توسط تیم پشتیبانی است. پس از تأیید، لینک پرداخت به ایمیل شما ارسال می‌شود.
                   </p>
                 )}
 
@@ -330,7 +366,8 @@ export function AccountClient({
                   </div>
                 )}
               </article>
-            ))
+              );
+            })
           )}
         </div>
       ) : (

@@ -1,8 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { SourceCurrency } from "@/types/product";
 import { database, transaction } from "./db";
+import { sumByCurrency, type CurrencyTotal } from "./format";
 import { isMailerConfigured, sendOrderReceivedEmail, sendPaymentLinkEmail, siteOrigin } from "./mailer";
 import { canOrder, withOfferPrice, type ProductRow } from "./products";
 import { pricingProfile } from "./pricing-profile";
+
+const VALID_CURRENCIES = new Set<SourceCurrency>(["AED", "USD", "EUR", "GBP"]);
 
 export const ORDER_STATUS_LABELS = {
   pending: "در انتظار تأیید قیمت",
@@ -27,7 +31,9 @@ const PAYMENT_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 interface OrderLineInput {
   productId: string;
   quantity: number;
-  expectedUnitToman: number;
+  expectedSourcePrice?: number;
+  expectedSourceCurrency?: SourceCurrency;
+  expectedUnitToman?: number;
 }
 
 interface ShippingDetailsInput {
@@ -77,6 +83,8 @@ export interface OrderItem {
   source_url: string | null;
   quantity: number;
   unit_toman: string;
+  source_price: string | null;
+  source_currency: SourceCurrency | null;
 }
 
 export interface OrderPaymentSummary {
@@ -110,7 +118,13 @@ export function orderInput(value: unknown): OrderInput | null {
   const items: OrderLineInput[] = [];
   for (const raw of input.items) {
     if (!raw || typeof raw !== "object") return null;
-    const { productId, quantity, expectedUnitToman } = raw as Record<string, unknown>;
+    const {
+      productId,
+      quantity,
+      expectedSourcePrice,
+      expectedSourceCurrency,
+      expectedUnitToman,
+    } = raw as Record<string, unknown>;
     if (
       typeof productId !== "string" ||
       !/^[a-f0-9]{20}$/.test(productId) ||
@@ -118,14 +132,39 @@ export function orderInput(value: unknown): OrderInput | null {
       !Number.isInteger(quantity) ||
       quantity < 1 ||
       quantity > 10 ||
-      typeof expectedUnitToman !== "number" ||
-      !Number.isSafeInteger(expectedUnitToman) ||
-      expectedUnitToman < 1 ||
       items.some((item) => item.productId === productId)
     ) {
       return null;
     }
-    items.push({ productId, quantity, expectedUnitToman });
+
+    const hasSourcePrice =
+      typeof expectedSourcePrice === "number" &&
+      Number.isFinite(expectedSourcePrice) &&
+      expectedSourcePrice > 0 &&
+      expectedSourcePrice <= 10_000_000 &&
+      typeof expectedSourceCurrency === "string" &&
+      VALID_CURRENCIES.has(expectedSourceCurrency as SourceCurrency);
+
+    const hasUnitToman =
+      typeof expectedUnitToman === "number" &&
+      Number.isSafeInteger(expectedUnitToman) &&
+      expectedUnitToman >= 1;
+
+    if (!hasSourcePrice && !hasUnitToman) {
+      return null;
+    }
+
+    items.push({
+      productId,
+      quantity,
+      ...(hasSourcePrice
+        ? {
+            expectedSourcePrice: Math.round((expectedSourcePrice as number) * 100) / 100,
+            expectedSourceCurrency: expectedSourceCurrency as SourceCurrency,
+          }
+        : {}),
+      ...(hasUnitToman ? { expectedUnitToman: expectedUnitToman as number } : {}),
+    });
   }
   items.sort((a, b) => a.productId.localeCompare(b.productId));
 
@@ -180,9 +219,32 @@ export async function createOrder(input: OrderInput, user: { id: string; email: 
       )
     ).rows[0];
     if (existing) {
-      return existing.user_id === user.id && existing.request_hash === fingerprint
-        ? { kind: "ok" as const, code: existing.code, totalToman: Number(existing.total_toman), created: false, fullName: "" }
-        : { kind: "duplicate" as const };
+      if (existing.user_id !== user.id || existing.request_hash !== fingerprint) {
+        return { kind: "duplicate" as const };
+      }
+      const { rows: existingItems } = await client.query<{
+        quantity: number;
+        source_price: string | null;
+        source_currency: SourceCurrency | null;
+      }>(
+        "SELECT quantity, source_price, source_currency FROM order_items WHERE order_id = $1",
+        [input.id]
+      );
+      const sourceTotals = sumByCurrency(
+        existingItems.flatMap((row) =>
+          row.source_price != null && row.source_currency
+            ? [{ amount: Number(row.source_price), currency: row.source_currency, quantity: row.quantity }]
+            : []
+        )
+      );
+      return {
+        kind: "ok" as const,
+        code: existing.code,
+        totalToman: Number(existing.total_toman),
+        sourceTotals,
+        created: false,
+        fullName: "",
+      };
     }
 
     let shipping: ShippingDetailsInput | null = input.shipping ?? null;
@@ -220,17 +282,69 @@ export async function createOrder(input: OrderInput, user: { id: string; email: 
     );
     const profile = await pricingProfile(client, true);
     const products = new Map(rows.map((row) => [row.id, withOfferPrice(row, profile)]));
-    const prices: { productId: string; unitToman: number | null }[] = [];
+    const prices: {
+      productId: string;
+      sourcePrice: number | null;
+      sourceCurrency: SourceCurrency | null;
+      unitToman: number | null;
+    }[] = [];
     for (const item of input.items) {
       const product = products.get(item.productId);
-      if (!product || !canOrder(product)) prices.push({ productId: item.productId, unitToman: null });
-      else if (product.priceToman !== item.expectedUnitToman) prices.push({ productId: item.productId, unitToman: product.priceToman });
+      if (!product || !canOrder(product)) {
+        prices.push({ productId: item.productId, sourcePrice: null, sourceCurrency: null, unitToman: null });
+      } else if (product.sourcePriceAmount > 0 && product.sourcePriceCurrency) {
+        if (
+          item.expectedSourceCurrency !== product.sourcePriceCurrency ||
+          Math.round((item.expectedSourcePrice ?? 0) * 100) !== Math.round(product.sourcePriceAmount * 100)
+        ) {
+          prices.push({
+            productId: item.productId,
+            sourcePrice: product.sourcePriceAmount,
+            sourceCurrency: product.sourcePriceCurrency,
+            unitToman: null,
+          });
+        }
+      } else if (item.expectedUnitToman !== product.priceToman) {
+        prices.push({ productId: item.productId, sourcePrice: null, sourceCurrency: null, unitToman: product.priceToman });
+      }
     }
     if (prices.length) return { kind: "changed" as const, prices };
 
     const code = "CMP-" + randomBytes(6).toString("hex").toUpperCase();
-    const totalToman = input.items.reduce((sum, item) => sum + item.expectedUnitToman * item.quantity, 0);
-    if (!Number.isSafeInteger(totalToman * 10)) throw new Error("Order amount is outside supported bounds");
+    const orderLines = input.items.map((item) => {
+      const product = products.get(item.productId)!;
+      if (product.sourcePriceAmount > 0 && product.sourcePriceCurrency) {
+        return {
+          item,
+          product,
+          sourcePrice: product.sourcePriceAmount,
+          sourceCurrency: product.sourcePriceCurrency,
+          unitToman: 0,
+        };
+      }
+      return {
+        item,
+        product,
+        sourcePrice: null,
+        sourceCurrency: null,
+        unitToman: product.priceToman,
+      };
+    });
+
+    const allManualToman = orderLines.every((line) => line.unitToman > 0);
+    const totalToman = allManualToman
+      ? orderLines.reduce((sum, line) => sum + line.unitToman * line.item.quantity, 0)
+      : 0;
+    if (totalToman > 0 && !Number.isSafeInteger(totalToman * 10)) {
+      throw new Error("Order amount is outside supported bounds");
+    }
+    const sourceTotals: CurrencyTotal[] = sumByCurrency(
+      orderLines.flatMap((line) =>
+        line.sourcePrice && line.sourceCurrency
+          ? [{ amount: line.sourcePrice, currency: line.sourceCurrency, quantity: line.item.quantity }]
+          : []
+      )
+    );
 
     await client.query(`
       INSERT INTO orders (id, code, request_hash, user_id, customer_email, full_name, phone, province, city, postal_code, address, delivery_note, total_toman)
@@ -251,12 +365,21 @@ export async function createOrder(input: OrderInput, user: { id: string; email: 
       totalToman,
     ]);
 
-    for (const item of input.items) {
-      const product = products.get(item.productId)!;
+    for (const line of orderLines) {
       await client.query(`
-        INSERT INTO order_items (order_id, product_id, title, store_name, source_url, quantity, unit_toman)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-      `, [input.id, item.productId, product.titleFa ?? product.title, product.storeName, product.sourceUrl, item.quantity, product.priceToman]);
+        INSERT INTO order_items (order_id, product_id, title, store_name, source_url, quantity, unit_toman, source_price, source_currency)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `, [
+        input.id,
+        line.item.productId,
+        line.product.titleFa ?? line.product.title,
+        line.product.storeName,
+        line.product.sourceUrl,
+        line.item.quantity,
+        line.unitToman,
+        line.sourcePrice,
+        line.sourceCurrency,
+      ]);
     }
 
     if (shipping.saveAddress) {
@@ -289,7 +412,7 @@ export async function createOrder(input: OrderInput, user: { id: string; email: 
       [user.id, shipping.phone]
     );
 
-    return { kind: "ok" as const, code, totalToman, created: true, fullName: shipping.fullName };
+    return { kind: "ok" as const, code, totalToman, sourceTotals, created: true, fullName: shipping.fullName };
   });
 
   if (result.kind === "ok" && result.created) {
@@ -298,6 +421,7 @@ export async function createOrder(input: OrderInput, user: { id: string; email: 
       fullName: result.fullName,
       orderCode: result.code,
       totalToman: result.totalToman,
+      sourceTotals: result.sourceTotals,
     });
   }
 
@@ -319,7 +443,10 @@ export async function orderById(id: string) {
   const db = await database();
   const { rows: [order] } = await db.query<Order>("SELECT * FROM orders WHERE id::text = $1", [id]);
   if (!order) return null;
-  const { rows: items } = await db.query<OrderItem>("SELECT * FROM order_items WHERE order_id = $1 ORDER BY title", [id]);
+  const { rows: items } = await db.query<OrderItem>(
+    "SELECT product_id, title, store_name, source_url, quantity, unit_toman, source_price, source_currency FROM order_items WHERE order_id = $1 ORDER BY title",
+    [id]
+  );
   const { rows: payments } = await db.query<OrderPaymentSummary>(
     "SELECT state, sandbox, track_id, bank_ref, amount_rial FROM payments WHERE order_id = $1 ORDER BY created_at DESC LIMIT 10",
     [id]
@@ -337,7 +464,7 @@ export async function listUserOrders(userId: string) {
   const orderIds = orders.map((o) => o.id);
   const [{ rows: items }, { rows: payments }] = await Promise.all([
     db.query<OrderItem & { order_id: string }>(
-      "SELECT order_id, product_id, title, store_name, source_url, quantity, unit_toman FROM order_items WHERE order_id = ANY($1::uuid[]) ORDER BY title",
+      "SELECT order_id, product_id, title, store_name, source_url, quantity, unit_toman, source_price, source_currency FROM order_items WHERE order_id = ANY($1::uuid[]) ORDER BY title",
       [orderIds]
     ),
     db.query<OrderPaymentSummary & { order_id: string }>(

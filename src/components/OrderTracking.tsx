@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { formatToman } from "@/lib/format";
+import { formatCurrencyTotals, formatToman, type CurrencyTotal } from "@/lib/format";
 
 interface Status {
   code: string;
   statusLabel: string;
   status: string;
   totalToman: number;
+  sourceTotals?: CurrencyTotal[];
   trackingCode: string;
   bankRef: string | null;
   paymentEnabled: boolean;
@@ -63,7 +64,15 @@ export function OrderTracking({ initialCode }: { initialCode: string }) {
         <article className="space-y-3 rounded-2xl border border-rule bg-surface p-5 text-sm">
           <h2 className="font-black">سفارش <bdi>{order.code}</bdi></h2>
           <p>وضعیت · <strong>{order.statusLabel}</strong></p>
-          <p>مبلغ سفارش · <strong>{formatToman(order.totalToman)}</strong></p>
+          {(order.status === "pending" || order.totalToman <= 0) ? (
+            order.sourceTotals && order.sourceTotals.length > 0 ? (
+              <p>مبلغ سایت مرجع · <strong dir="ltr">{formatCurrencyTotals(order.sourceTotals)}</strong></p>
+            ) : (
+              <p>مبلغ سفارش · <strong>در انتظار قیمت‌گذاری</strong></p>
+            )
+          ) : (
+            <p>مبلغ سفارش · <strong>{formatToman(order.totalToman)}</strong></p>
+          )}
           {order.trackingCode && <p>رهگیری مرسوله · <bdi>{order.trackingCode}</bdi></p>}
           {order.bankRef && <p>مرجع بانکی · <bdi>{order.bankRef}</bdi></p>}
           {order.status === "pending" && <p className="text-muted">پس از تأیید تأمین، لینک پرداخت در همین صفحه فعال می‌شود.</p>}

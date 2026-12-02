@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "فروشگاه و مقایسهٔ قیمت تجهیزات | کمپیک",
   description:
-    "تجهیزات کمپینگ، کوهنوردی و آفرود را پیدا کنید و قیمت گزینه‌های مناسب را به تومان مقایسه کنید.",
+    "تجهیزات کمپینگ، کوهنوردی و آفرود را پیدا کنید و قیمت اصلی فروشگاه‌های مرجع را مقایسه کنید.",
 };
 
 interface ShopPageProps {

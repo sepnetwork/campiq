@@ -81,6 +81,7 @@ export function mapUaeListings(items: unknown[], targetStores: UaeStoreId[]): Ca
       image: sanitizeHttpsImageUrl(item.imageUrl),
       description: snippet.slice(0, 240).trim(),
       sourceUrl: url.href,
+      sourcePriceAmount: 0,
       priceToman: 0,
       available: false,
       ...logistics,

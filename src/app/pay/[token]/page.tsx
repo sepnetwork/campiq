@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { orderByPaymentToken, ORDER_STATUS_LABELS } from "@/lib/orders";
 import { zibalConfig } from "@/lib/zibal";
-import { formatToman, toPersianDigits } from "@/lib/format";
+import { formatCurrencyTotals, formatSourcePrice, formatToman, sumByCurrency, toPersianDigits } from "@/lib/format";
 import { TokenPaymentClient } from "@/components/pay/TokenPaymentClient";
 
 export const dynamic = "force-dynamic";
@@ -55,10 +55,18 @@ export default async function TokenPaymentPage({ params }: { params: Promise<{ t
   }
 
   const { order, items, payment } = result;
+  const isPending = order.status === "pending" || Number(order.total_toman) <= 0;
   const isPaid = order.status === "paid" || order.status === "shipped" || order.status === "delivered";
   const isCancelled = order.status === "cancelled";
   const gatewayReady = Boolean(zibalConfig());
-  const paymentEnabled = order.status === "confirmed" && gatewayReady && payment?.state !== "review";
+  const paymentEnabled = order.status === "confirmed" && Number(order.total_toman) > 0 && gatewayReady && payment?.state !== "review";
+  const sourceTotals = sumByCurrency(
+    items.flatMap((item) =>
+      item.source_price != null && item.source_currency
+        ? [{ amount: Number(item.source_price), currency: item.source_currency, quantity: item.quantity }]
+        : []
+    )
+  );
 
   return (
     <section className="mx-auto max-w-2xl px-4 py-10 space-y-5">
@@ -90,15 +98,39 @@ export default async function TokenPaymentPage({ params }: { params: Promise<{ t
                 <p className="text-xs text-muted"><bdi>{item.store_name}</bdi></p>
               </div>
               <span className="font-bold text-ink">
-                {toPersianDigits(item.quantity)} × {formatToman(Number(item.unit_toman))}
+                {isPending && item.source_price != null && item.source_currency ? (
+                  <>
+                    {toPersianDigits(item.quantity)} ×{" "}
+                    <bdi dir="ltr">{formatSourcePrice(Number(item.source_price), item.source_currency)}</bdi>
+                  </>
+                ) : Number(item.unit_toman) > 0 ? (
+                  `${toPersianDigits(item.quantity)} × ${formatToman(Number(item.unit_toman))}`
+                ) : (
+                  `${toPersianDigits(item.quantity)} عدد`
+                )}
               </span>
             </li>
           ))}
         </ul>
 
         <div className="flex items-center justify-between border-t border-rule pt-4">
-          <span className="text-sm font-bold text-muted">مبلغ نهایی قابل پرداخت:</span>
-          <span className="text-xl font-black text-ink">{formatToman(Number(order.total_toman))}</span>
+          {isPending ? (
+            <>
+              <span className="text-sm font-bold text-muted">مبلغ سایت مرجع:</span>
+              <span className="text-xl font-black text-ink">
+                {sourceTotals.length > 0 ? (
+                  <bdi dir="ltr">{formatCurrencyTotals(sourceTotals)}</bdi>
+                ) : (
+                  "در انتظار قیمت‌گذاری"
+                )}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-sm font-bold text-muted">مبلغ نهایی قابل پرداخت:</span>
+              <span className="text-xl font-black text-ink">{formatToman(Number(order.total_toman))}</span>
+            </>
+          )}
         </div>
 
         {isPaid ? (

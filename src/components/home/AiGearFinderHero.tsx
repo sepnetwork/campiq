@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Sparkle,
   MagnifyingGlass,
@@ -8,9 +9,12 @@ import {
   Truck,
   ShieldCheck,
   Storefront,
+  LinkSimple,
+  ArrowDown,
   X,
 } from "@phosphor-icons/react";
 import type { AiSearchResponse } from "@/types/product";
+import { UAE_STORES } from "@/config/uae-stores";
 import { toPersianDigits } from "@/lib/format";
 import { LiveProductCard } from "@/components/LiveProductCard";
 import { ComfortSearchNotice } from "@/components/ComfortSearchNotice";
@@ -110,17 +114,17 @@ export function AiGearFinderHero() {
           <div className="hero-shade absolute inset-0 -z-10" />
 
           <div className="px-5 pt-22 pb-7 sm:px-10 sm:pt-20 sm:pb-12 lg:px-14 lg:py-20">
-            <div className="max-w-xl space-y-5 reveal-editorial">
+            <div className="max-w-2xl space-y-5 reveal-editorial">
               <p className="inline-flex items-center gap-2 text-sm font-bold text-lime">
-                <Sparkle aria-hidden="true" weight="fill" className="size-4" />
-                جستجوی هوشمند تجهیزات کمپیک
+                <Storefront aria-hidden="true" weight="fill" className="size-4" />
+                سفارش مستقیم از فروشگاه‌های معتبر امارات
               </p>
-              <h1 className="text-[clamp(2rem,4.7vw,4.25rem)] font-black leading-[1.25]">
-                برای سفر بعدی
-                <span className="block text-lime">آماده شو.</span>
+              <h1 className="text-[clamp(2rem,4.5vw,4rem)] font-black leading-[1.25]">
+                سفارش از آمازون و
+                <span className="block text-lime">فروشگاه‌های معتبر امارات.</span>
               </h1>
-              <p className="max-w-md text-sm sm:text-base text-white/90 leading-relaxed">
-                بگو چه تجهیزاتی لازم داری. بهترین گزینه‌ها و ارزان‌ترین قیمت‌ها رو بین فروشگاه‌ها پیدا می‌کنیم.
+              <p className="max-w-lg text-sm sm:text-base text-white/90 leading-relaxed">
+                تجهیزات مورد نیازت را از آمازون امارات، دکتلون، <bdi dir="ltr">Adventure HQ</bdi>، نون، <bdi dir="ltr">ACE</bdi> و دیگر فروشگاه‌های معتبر امارات انتخاب کن و در ایران تحویل بگیر. همین‌جا جستجو کن یا لینک هر کالای دیگری را بفرست تا قیمت نهایی و زمان تحویل را اعلام کنیم.
               </p>
             </div>
 
@@ -132,7 +136,7 @@ export function AiGearFinderHero() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="مثلاً چادر دونفرهٔ سبک…"
-                  aria-label="جستجوی هوشمند تجهیزات کمپینگ"
+                  aria-label="جستجو در محصولات فروشگاه‌های امارات"
                   className="w-full h-12 ps-12 pe-3 rounded-xl bg-surface text-base text-ink placeholder:text-muted"
                 />
               </div>
@@ -145,6 +149,17 @@ export function AiGearFinderHero() {
                 <span>{loading ? "در حال جستجو…" : "پیدا کن"}</span>
               </button>
             </form>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3 max-w-xl">
+              <a
+                href="#custom-product-request"
+                className="inline-flex items-center gap-2 rounded-full bg-white/12 hover:bg-lime hover:text-ink border border-white/30 px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors"
+              >
+                <LinkSimple aria-hidden="true" className="size-4 shrink-0" />
+                <span>لینک کالای دیگری دارید؟ ثبت درخواست قیمت و زمان تحویل</span>
+                <ArrowDown aria-hidden="true" className="size-3.5 shrink-0" />
+              </a>
+            </div>
 
             <div className="mt-4 flex max-w-xl gap-2 overflow-x-auto sm:flex-wrap p-1 -m-1 pb-2" aria-label="جستجوهای پیشنهادی">
               {QUICK_PROMPTS.map((item) => (
@@ -160,13 +175,28 @@ export function AiGearFinderHero() {
               ))}
             </div>
 
+            <div className="mt-5 pt-4 border-t border-white/15 max-w-2xl space-y-2.5">
+              <p className="text-xs font-semibold text-white/75">خرید مستقیم از:</p>
+              <div className="flex flex-wrap gap-2">
+                {UAE_STORES.map((store) => (
+                  <Link
+                    key={store.id}
+                    href={`/shop?store=${store.id}`}
+                    className="rounded-full bg-white/10 hover:bg-lime hover:text-ink border border-white/20 px-3 py-1 text-xs font-medium text-white/95 transition-colors"
+                  >
+                    <bdi dir="ltr">{store.name}</bdi>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
           </div>
         </div>
 
         <div className="mt-3 flex flex-wrap justify-around gap-x-5 gap-y-3 rounded-2xl bg-stage px-4 py-4 text-xs sm:text-sm font-semibold text-pine">
-          <span className="inline-flex items-center gap-2"><Storefront aria-hidden="true" className="size-5 text-ember-hover" /> مقایسهٔ فروشگاه‌ها</span>
-          <span className="inline-flex items-center gap-2"><ShieldCheck aria-hidden="true" className="size-5 text-ember-hover" /> قیمت کالا به تومان</span>
-          <span className="inline-flex items-center gap-2"><Truck aria-hidden="true" className="size-5 text-ember-hover" /> ارسال از امارات به ایران</span>
+          <span className="inline-flex items-center gap-2"><Storefront aria-hidden="true" className="size-5 text-ember-hover" /> سفارش از ۹ فروشگاه معتبر امارات</span>
+          <span className="inline-flex items-center gap-2"><ShieldCheck aria-hidden="true" className="size-5 text-ember-hover" /> قیمت شفاف فروشگاه مرجع</span>
+          <span className="inline-flex items-center gap-2"><Truck aria-hidden="true" className="size-5 text-ember-hover" /> ارسال از امارات و تحویل در ایران</span>
         </div>
           {(loading || errorMsg || response) && (
             <section id="gear-results" ref={resultsRef} tabIndex={-1} aria-labelledby="gear-results-title" className="mt-5 scroll-mt-24 rounded-3xl bg-stage text-ink p-4 sm:p-7 space-y-6">
@@ -235,7 +265,7 @@ export function AiGearFinderHero() {
 
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-rule">
                     <p role="status" className="text-sm text-muted">
-                      {toPersianDigits(response.totalCount)} نتیجه · قیمت با تحویل در ایران
+                      {toPersianDigits(response.totalCount)} نتیجه · قیمت اصلی فروشگاه مرجع
                     </p>
 
                     <div className="flex items-center gap-2">

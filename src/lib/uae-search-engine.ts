@@ -1,4 +1,4 @@
-import type { AiSearchResponse, LiveProduct, UaeStoreId } from "@/types/product";
+import type { AiSearchResponse, LiveProduct, SourceCurrency, UaeStoreId } from "@/types/product";
 import { ACTIVITY_DEPARTMENTS, ACTIVITY_GATEWAYS, DEPARTMENTS, UAE_STORES, UAE_STORE_MAP } from "@/config/uae-stores";
 import { deterministicParse, parsePersianGearQuery } from "@/lib/ai-gear-parser";
 import { savedSerperItems } from "@/lib/catalog-cache";
@@ -35,12 +35,25 @@ export interface SearchUaeGearParams {
   catalog?: boolean;
 }
 
-const price = (product: LiveProduct) => product.priceToman;
-const offerSort = {
-  "price-asc": (a: LiveProduct, b: LiveProduct) => price(a) - price(b),
-  "price-desc": (a: LiveProduct, b: LiveProduct) => price(b) - price(a),
-  fastest: (a: LiveProduct, b: LiveProduct) => (a.maxWeeks ?? Infinity) - (b.maxWeeks ?? Infinity) || a.priceToman - b.priceToman,
-};
+const FALLBACK_FX: Record<SourceCurrency, number> = { AED: 1, USD: 3.6725, EUR: 4.0, GBP: 4.65 };
+
+function comparablePrice(product: LiveProduct, profile: PricingProfile): number {
+  if (product.sourcePriceAmount > 0 && product.sourcePriceCurrency) {
+    const rate = profile.rates[product.sourcePriceCurrency];
+    const effectiveRate = rate > 0 ? rate : FALLBACK_FX[product.sourcePriceCurrency] * (profile.rates.AED || 1);
+    return product.sourcePriceAmount * effectiveRate;
+  }
+  return product.priceToman;
+}
+
+function makeOfferSort(profile: PricingProfile) {
+  return {
+    "price-asc": (a: LiveProduct, b: LiveProduct) => comparablePrice(a, profile) - comparablePrice(b, profile),
+    "price-desc": (a: LiveProduct, b: LiveProduct) => comparablePrice(b, profile) - comparablePrice(a, profile),
+    fastest: (a: LiveProduct, b: LiveProduct) =>
+      (a.maxWeeks ?? Infinity) - (b.maxWeeks ?? Infinity) || comparablePrice(a, profile) - comparablePrice(b, profile),
+  };
+}
 
 function normalizeCatalogText(value: string) {
   return value.normalize("NFKC").toLowerCase()
@@ -111,7 +124,7 @@ async function browseGearCatalog(
     if (matchesSearchableTerms(searchable, terms)) return true;
     return parsedTerms.length > 0 && parsedTerms.some((term) => searchable.includes(term));
   });
-  if (params.sort && params.sort !== "relevance") products.sort(offerSort[params.sort]);
+  if (params.sort && params.sort !== "relevance") products.sort(makeOfferSort(profile)[params.sort]);
 
   const store = params.storeFilter && params.storeFilter !== "all" ? UAE_STORE_MAP[params.storeFilter] : undefined;
   const interpretedIntentFa = activity?.subtitle
@@ -249,6 +262,7 @@ export async function searchUaeGear(params: SearchUaeGearParams): Promise<AiSear
     results = results.filter((product) => matches(product) >= minimumMatch);
   }
 
+  const offerSort = makeOfferSort(profile);
   switch (params.sort) {
     case "price-asc":
     case "price-desc":
@@ -258,7 +272,7 @@ export async function searchUaeGear(params: SearchUaeGearParams): Promise<AiSear
     default:
       results.sort((a, b) => (unmatchedComfortTemperatureC !== undefined
         ? (a.comfortTemperatureC ?? Infinity) - (b.comfortTemperatureC ?? Infinity) : 0) ||
-        score(b) - score(a) || price(a) - price(b));
+        score(b) - score(a) || comparablePrice(a, profile) - comparablePrice(b, profile));
       if (intent.tripGear) {
         const first: LiveProduct[] = [];
         const distinctGear = new Set<string>();

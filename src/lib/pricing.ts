@@ -1,4 +1,4 @@
-import type { DeliveryTier, WeightClass } from "@/types/product";
+import type { DeliveryTier, SourceCurrency, WeightClass } from "@/types/product";
 
 function readNumericEnv(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -16,7 +16,7 @@ export interface LogisticsClassification {
   shippingMethod: string;
 }
 
-export type OfferCurrency = "AED" | "USD" | "GBP" | "EUR";
+export type OfferCurrency = SourceCurrency;
 
 export interface PriceBasis {
   amount: number;
@@ -153,8 +153,7 @@ export function classifyProductWeightAndDelivery(
 }
 
 /**
- * Server-only pricing calculation.
- * Never expose AED base price, exchange rate, or margin breakdown to clients.
+ * Server-only pricing calculation for admin reference and currency-normalized sorting.
  */
 export function calculateIranTomanPrice(
   amount: number, profile = defaultPricing(), currency: OfferCurrency = "AED",

@@ -1,7 +1,15 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
-import type { CartItem } from "@/types/product";
+import type { CartItem, SourceCurrency } from "@/types/product";
+import { sumByCurrency, type CurrencyTotal } from "@/lib/format";
+
+export interface ServerPriceUpdate {
+  productId: string;
+  sourcePrice?: number | null;
+  sourceCurrency?: SourceCurrency | null;
+  unitToman: number | null;
+}
 
 interface CartContextValue {
   items: CartItem[];
@@ -11,28 +19,44 @@ interface CartContextValue {
   addItem: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;
-  applyServerPrices: (prices: { productId: string; unitToman: number | null }[]) => void;
+  applyServerPrices: (prices: ServerPriceUpdate[]) => void;
   clearCart: () => void;
   totalItems: number;
   subtotalToman: number;
+  sourceTotals: CurrencyTotal[];
   combinedDeliveryRange: { minWeeks: number; maxWeeks: number } | null;
 }
 
-const STORAGE_KEY = "campiq_live_cart_v2";
+const STORAGE_KEY = "campiq_live_cart_v3";
 const CartContext = createContext<CartContextValue | null>(null);
+const VALID_CURRENCIES = new Set<string>(["AED", "USD", "EUR", "GBP"]);
 
 function isValidCartItem(raw: unknown): raw is CartItem {
   if (!raw || typeof raw !== "object") return false;
   const candidate = raw as Record<string, unknown>;
+  const hasSource =
+    typeof candidate.sourcePriceAmount === "number" &&
+    Number.isFinite(candidate.sourcePriceAmount) &&
+    candidate.sourcePriceAmount > 0 &&
+    typeof candidate.sourcePriceCurrency === "string" &&
+    VALID_CURRENCIES.has(candidate.sourcePriceCurrency);
+  const hasToman =
+    typeof candidate.priceToman === "number" &&
+    Number.isFinite(candidate.priceToman) &&
+    candidate.priceToman > 0;
   return (
     typeof candidate.productId === "string" &&
     typeof candidate.title === "string" &&
     typeof candidate.image === "string" &&
     typeof candidate.storeName === "string" &&
     typeof candidate.brand === "string" &&
+    typeof candidate.sourcePriceAmount === "number" &&
+    Number.isFinite(candidate.sourcePriceAmount) &&
+    candidate.sourcePriceAmount >= 0 &&
     typeof candidate.priceToman === "number" &&
     Number.isFinite(candidate.priceToman) &&
     candidate.priceToman >= 0 &&
+    (hasSource || hasToman) &&
     typeof candidate.minWeeks === "number" &&
     typeof candidate.maxWeeks === "number" &&
     typeof candidate.quantity === "number" &&
@@ -111,12 +135,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = () => setItems([]);
 
-  const applyServerPrices = (prices: { productId: string; unitToman: number | null }[]) => {
-    const changes = new Map(prices.map((price) => [price.productId, price.unitToman]));
+  const applyServerPrices = (prices: ServerPriceUpdate[]) => {
+    const changes = new Map(prices.map((price) => [price.productId, price]));
     setItems((previous) => previous.flatMap((item) => {
       const current = changes.get(item.productId);
-      if (current === null) return [];
-      return [{ ...item, priceToman: current ?? item.priceToman }];
+      if (!current) return [item];
+      if (current.sourcePrice == null && current.unitToman == null) return [];
+      if (current.sourcePrice != null && current.sourceCurrency) {
+        return [{
+          ...item,
+          sourcePriceAmount: current.sourcePrice,
+          sourcePriceCurrency: current.sourceCurrency,
+        }];
+      }
+      return [{ ...item, priceToman: current.unitToman ?? item.priceToman }];
     }));
   };
 
@@ -126,7 +158,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   );
 
   const subtotalToman = useMemo(
-    () => items.reduce((sum, entry) => sum + entry.priceToman * entry.quantity, 0),
+    () => items.reduce(
+      (sum, entry) =>
+        entry.sourcePriceAmount > 0 && entry.sourcePriceCurrency ? sum : sum + entry.priceToman * entry.quantity,
+      0
+    ),
+    [items]
+  );
+
+  const sourceTotals = useMemo(
+    () =>
+      sumByCurrency(
+        items.flatMap((entry) =>
+          entry.sourcePriceAmount > 0 && entry.sourcePriceCurrency
+            ? [{ amount: entry.sourcePriceAmount, currency: entry.sourcePriceCurrency, quantity: entry.quantity }]
+            : []
+        )
+      ),
     [items]
   );
 
@@ -151,6 +199,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         clearCart,
         totalItems,
         subtotalToman,
+        sourceTotals,
         combinedDeliveryRange,
       }}
     >

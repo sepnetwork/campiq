@@ -15,7 +15,10 @@ export function ProductPurchase({ product }: { product: LiveProduct }) {
     if (!product.deliveryTier || (expiry ?? Infinity) <= Date.now()) return;
     addItem({
       productId: product.id, title: product.title, image: product.image, brand: product.brand,
-      storeName: product.storeName, priceToman: product.priceToman, minWeeks: product.minWeeks, maxWeeks: product.maxWeeks,
+      storeName: product.storeName,
+      sourcePriceAmount: product.sourcePriceAmount,
+      sourcePriceCurrency: product.sourcePriceCurrency,
+      priceToman: product.priceToman, minWeeks: product.minWeeks, maxWeeks: product.maxWeeks,
     }, quantity);
   };
   return (

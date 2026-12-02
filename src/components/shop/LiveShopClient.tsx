@@ -351,7 +351,7 @@ export function LiveShopClient({
                   {data.interpretedIntentFa && (
                     <p className="text-xs sm:text-sm text-ink leading-relaxed">{data.interpretedIntentFa}</p>
                   )}
-                  <p className="text-xs text-muted">قیمت با تحویل در ایران</p>
+                  <p className="text-xs text-muted">قیمت‌ها مطابق قیمت اصلی فروشگاه مرجع است</p>
                 </>
               )}
             </div>

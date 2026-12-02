@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     if (result.kind === "duplicate") {
       return NextResponse.json({ error: "سفارشی با این شناسه قبلاً ثبت شده است." }, { status: 409 });
     }
-    return NextResponse.json({ code: result.code, totalToman: result.totalToman }, { status: 201 });
+    return NextResponse.json({ code: result.code, totalToman: result.totalToman, sourceTotals: result.sourceTotals }, { status: 201 });
   } catch {
     console.error("[Campiq] Could not register an order.");
     return NextResponse.json({ error: "ثبت سفارش انجام نشد. دوباره امتحان کن." }, { status: 503 });

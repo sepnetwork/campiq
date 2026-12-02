@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, Eye, Plus, Storefront } from "@phosphor-icons/react";
 import type { LiveProduct } from "@/types/product";
-import { formatTemperatureC, formatToman } from "@/lib/format";
+import { formatSourcePrice, formatTemperatureC, formatToman } from "@/lib/format";
 import { useCart } from "@/context/CartContext";
 import { useOfferExpired } from "@/components/useOfferExpired";
 
@@ -18,7 +18,8 @@ export function LiveProductCard({ product }: LiveProductCardProps) {
   const expired = useOfferExpired(product.manualPrice ? undefined : product.offerExpiresAt);
   const href = "/product/" + product.id;
   const title = product.titleFa ?? product.title;
-  const canAdd = product.available && product.priceToman > 0 && !expired;
+  const hasSource = product.sourcePriceAmount > 0 && Boolean(product.sourcePriceCurrency);
+  const canAdd = product.available && (hasSource || product.priceToman > 0) && !expired;
 
   const isFastAir = product.deliveryTier === "fast-air";
 
@@ -32,6 +33,8 @@ export function LiveProductCard({ product }: LiveProductCardProps) {
         image: product.image,
         storeName: product.storeName,
         brand: product.brand,
+        sourcePriceAmount: product.sourcePriceAmount,
+        sourcePriceCurrency: product.sourcePriceCurrency,
         priceToman: product.priceToman,
         minWeeks: product.minWeeks,
         maxWeeks: product.maxWeeks,
@@ -117,6 +120,13 @@ export function LiveProductCard({ product }: LiveProductCardProps) {
           <div>
             {expired ? (
               <p className="text-xs font-semibold text-muted">قیمت در حال به‌روزرسانی است</p>
+            ) : hasSource ? (
+              <>
+                <div className="text-sm sm:text-base font-black text-ink">
+                  <bdi dir="ltr">{formatSourcePrice(product.sourcePriceAmount, product.sourcePriceCurrency!)}</bdi>
+                </div>
+                <p className="text-[11px] text-muted mt-0.5">قیمت سایت مرجع</p>
+              </>
             ) : (
               product.priceToman > 0 && (
                 <>

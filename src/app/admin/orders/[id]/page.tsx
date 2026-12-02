@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/admin-auth";
 import { orderById, NEXT_ORDER_STATUSES, ORDER_STATUS_LABELS } from "@/lib/orders";
-import { formatToman, toPersianDigits } from "@/lib/format";
+import { formatCurrencyTotals, formatSourcePrice, formatToman, sumByCurrency, toPersianDigits } from "@/lib/format";
+import { calculateIranTomanPrice } from "@/lib/pricing";
+import { pricingProfile } from "@/lib/pricing-profile";
 import { confirmOrderAndSendPaymentLink, resendOrderPaymentLink, reviseOrderQuote, saveOrder } from "../../actions";
 
 function dateTimeLabel(date: Date | null) {
@@ -21,6 +23,21 @@ export default async function OrderDetails({ params, searchParams }: {
   const { order, items, payments } = detail;
   const { saved, error, confirmed, mailSent, mailError } = await searchParams;
   const sentLabel = dateTimeLabel(order.payment_link_sent_at);
+  const profile = order.status === "pending" ? await pricingProfile() : null;
+  const sourceTotals = sumByCurrency(
+    items.flatMap((item) =>
+      item.source_price != null && item.source_currency
+        ? [{ amount: Number(item.source_price), currency: item.source_currency, quantity: item.quantity }]
+        : []
+    )
+  );
+  const hasTomanTotal = Number(order.total_toman) > 0;
+  const statusOptions = [
+    order.status,
+    ...NEXT_ORDER_STATUSES[order.status].filter(
+      (nextStatus) => !(order.status === "pending" && nextStatus === "confirmed" && !hasTomanTotal)
+    ),
+  ];
 
   return (
     <section className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-7">
@@ -63,7 +80,7 @@ export default async function OrderDetails({ params, searchParams }: {
           {error && <p role="alert" className="text-sm text-ember">تغییر ثبت نشد. وضعیت تازهٔ سفارش را بررسی کن.</p>}
           <input type="hidden" name="id" value={id} /><input type="hidden" name="oldStatus" value={order.status} />
           <label className="grid gap-1 text-sm">وضعیت<select name="status" defaultValue={order.status} className="rounded-xl border border-rule p-2">
-            {[order.status, ...NEXT_ORDER_STATUSES[order.status]].map((status) => <option key={status} value={status}>{ORDER_STATUS_LABELS[status]}</option>)}
+            {statusOptions.map((status) => <option key={status} value={status}>{ORDER_STATUS_LABELS[status]}</option>)}
           </select></label>
           <label className="grid gap-1 text-sm">کد رهگیری مرسوله<input name="tracking" maxLength={120} defaultValue={order.tracking_code} className="rounded-xl border border-rule p-2" /></label>
           <label className="grid gap-1 text-sm">یادداشت داخلی<textarea name="note" maxLength={1600} defaultValue={order.admin_note} className="rounded-xl border border-rule p-2" /></label>
@@ -74,14 +91,40 @@ export default async function OrderDetails({ params, searchParams }: {
       <article className="rounded-2xl border border-rule bg-surface p-5">
         <h2 className="font-bold">اقلام سفارش</h2>
         <ul className="divide-y divide-rule">
-          {items.map((item) => (
-            <li key={item.product_id} className="flex flex-wrap justify-between gap-2 py-4 text-sm">
-              <div><Link href={"/product/" + item.product_id} className="font-bold hover:underline"><bdi>{item.title}</bdi></Link><p className="text-muted"><bdi>{item.store_name}</bdi></p></div>
-              <bdi>{toPersianDigits(item.quantity)} × {formatToman(Number(item.unit_toman))}</bdi>
-            </li>
-          ))}
+          {items.map((item) => {
+            const unitToman = Number(item.unit_toman);
+            const hasSource = item.source_price != null && item.source_currency;
+            return (
+              <li key={item.product_id} className="flex flex-wrap justify-between gap-2 py-4 text-sm">
+                <div><Link href={"/product/" + item.product_id} className="font-bold hover:underline"><bdi>{item.title}</bdi></Link><p className="text-muted"><bdi>{item.store_name}</bdi></p></div>
+                <div className="text-end space-y-0.5">
+                  {hasSource && (
+                    <p className="font-bold">
+                      {toPersianDigits(item.quantity)} × <bdi dir="ltr">{formatSourcePrice(Number(item.source_price), item.source_currency!)}</bdi>
+                    </p>
+                  )}
+                  {unitToman > 0 && (
+                    <p className={hasSource ? "text-xs text-muted" : "font-bold"}>
+                      {toPersianDigits(item.quantity)} × {formatToman(unitToman)}
+                    </p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
-        <p className="border-t border-rule pt-3 font-bold">جمع سفارش · {formatToman(Number(order.total_toman))}</p>
+        <div className="border-t border-rule pt-3 space-y-1 font-bold">
+          {sourceTotals.length > 0 && (
+            <p className="text-sm text-muted">
+              جمع قیمت سایت مرجع · <bdi dir="ltr" className="text-ink">{formatCurrencyTotals(sourceTotals)}</bdi>
+            </p>
+          )}
+          {hasTomanTotal ? (
+            <p>جمع نهایی سفارش · {formatToman(Number(order.total_toman))}</p>
+          ) : (
+            <p className="text-sm text-ember">جمع تومانی هنوز تعیین نشده است.</p>
+          )}
+        </div>
       </article>
 
       {order.status === "pending" && (
@@ -91,13 +134,36 @@ export default async function OrderDetails({ params, searchParams }: {
             مشتری تا پیش از تأیید قیمت امکان پرداخت ندارد. پس از بررسی و در صورت نیاز اصلاح قیمت هر واحد، با تأیید نهایی لینک پرداخت برای مشتری ایمیل می‌شود.
           </p>
           <input type="hidden" name="id" value={id} />
-          {items.map((item) => (
-            <label key={item.product_id} className="grid gap-1 text-sm sm:grid-cols-[1fr_12rem] sm:items-center">
-              <bdi>{item.title} ({toPersianDigits(item.quantity)} عدد)</bdi>
-              <input required name={"quote-" + item.product_id} defaultValue={item.unit_toman} inputMode="numeric"
-                dir="ltr" className="rounded-xl border border-rule p-2" />
-            </label>
-          ))}
+          {items.map((item) => {
+            const hasSource = item.source_price != null && item.source_currency;
+            const sourceAmount = hasSource ? Number(item.source_price) : 0;
+            const suggestedToman =
+              hasSource && profile && profile.rates[item.source_currency!] > 0
+                ? calculateIranTomanPrice(sourceAmount, profile, item.source_currency!)
+                : 0;
+            return (
+              <label key={item.product_id} className="grid gap-1 text-sm sm:grid-cols-[1fr_14rem] sm:items-center">
+                <div>
+                  <bdi>{item.title} ({toPersianDigits(item.quantity)} عدد)</bdi>
+                  {hasSource && (
+                    <p className="text-xs text-muted">
+                      قیمت مرجع: <bdi dir="ltr">{formatSourcePrice(sourceAmount, item.source_currency!)}</bdi>
+                      {suggestedToman > 0 ? ` · برآورد مرجع: ${formatToman(suggestedToman)}` : ""}
+                    </p>
+                  )}
+                </div>
+                <input
+                  required
+                  name={"quote-" + item.product_id}
+                  defaultValue={Number(item.unit_toman) > 0 ? item.unit_toman : ""}
+                  placeholder="قیمت هر واحد (تومان)"
+                  inputMode="numeric"
+                  dir="ltr"
+                  className="rounded-xl border border-rule p-2"
+                />
+              </label>
+            );
+          })}
           <div className="flex flex-wrap gap-3 pt-2">
             <button type="submit" className="rounded-xl bg-ember px-5 py-2.5 text-sm font-bold text-white cursor-pointer">
               تأیید نهایی قیمت و ارسال لینک پرداخت

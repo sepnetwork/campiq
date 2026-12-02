@@ -5,6 +5,7 @@ import { DepartmentStrip } from "@/components/home/DepartmentStrip";
 import { LiveProductShelf } from "@/components/home/LiveProductShelf";
 import { UaeStoresNetwork } from "@/components/home/UaeStoresNetwork";
 import { EditorialStory } from "@/components/home/EditorialStory";
+import { CustomProductRequestSection } from "@/components/home/CustomProductRequestSection";
 import { ImportTimeline } from "@/components/home/ImportTimeline";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,7 @@ export default async function HomePage() {
 
       <EditorialStory />
       <UaeStoresNetwork />
+      <CustomProductRequestSection />
       <ImportTimeline />
     </>
   );

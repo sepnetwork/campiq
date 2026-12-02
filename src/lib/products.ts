@@ -1,12 +1,14 @@
 import type { PoolClient } from "pg";
-import type { DeliveryTier, LiveProduct, UaeStoreId } from "@/types/product";
+import type { DeliveryTier, LiveProduct, SourceCurrency, UaeStoreId } from "@/types/product";
 import type { ProductContent } from "@/types/product-content";
 import { database } from "./db";
 import type { CatalogOffer } from "./catalog-mapping";
-import { calculateIranTomanPrice, defaultPricing, type PricingProfile } from "./pricing";
+import { defaultPricing, type PricingProfile } from "./pricing";
 import { pricingProfile } from "./pricing-profile";
 import { SOURCE_CONTENT_VERSION, SOURCE_PRICE_TTL, storeProduct } from "./store-product";
 import { catalogDepartment } from "./catalog-departments";
+
+const SUPPORTED_CURRENCIES = new Set<SourceCurrency>(["AED", "USD", "EUR", "GBP"]);
 
 export interface ProductRow {
   id: string;
@@ -35,7 +37,8 @@ function initialProductInfo(snapshot: "item" | "snapshot") {
     'specs', '[]'::jsonb, 'translated', false)`;
 }
 
-export function withOfferPrice(row: ProductRow, profile = defaultPricing()): LiveProduct {
+export function withOfferPrice(row: ProductRow, _profile = defaultPricing()): LiveProduct {
+  void _profile;
   const { info } = row;
   const {
     priceBasis: _legacyPrice,
@@ -50,10 +53,9 @@ export function withOfferPrice(row: ProductRow, profile = defaultPricing()): Liv
   const checked = storeProduct(info?.sourceUrl);
   const pagePrice = info?.sourcePrice;
   const expiry = pagePrice && Math.min(pagePrice.observedAt + SOURCE_PRICE_TTL, pagePrice.validUntil ?? Infinity);
-  const rate = profile.rates.AED;
   const validPrice = info?.version === SOURCE_CONTENT_VERSION && requested?.store.id === source.storeId &&
-    requested.key === checked?.key && pagePrice?.currency === "AED" && Number.isFinite(pagePrice.amount) &&
-    pagePrice.amount > 0 && expiry && expiry > Date.now() && rate > 0 ? pagePrice : undefined;
+    requested.key === checked?.key && pagePrice && SUPPORTED_CURRENCIES.has(pagePrice.currency) &&
+    Number.isFinite(pagePrice.amount) && pagePrice.amount > 0 && expiry && expiry > Date.now() ? pagePrice : undefined;
   const snapshot: LiveProduct = {
     ...source,
     title: info?.sourceTitle ?? source.title,
@@ -66,7 +68,9 @@ export function withOfferPrice(row: ProductRow, profile = defaultPricing()): Liv
     titleFa: info?.titleFa ?? undefined,
     available: Boolean(validPrice),
     offerExpiresAt: validPrice ? expiry : undefined,
-    priceToman: validPrice ? calculateIranTomanPrice(validPrice.amount, profile, "AED") : 0,
+    sourcePriceAmount: validPrice ? Math.round(validPrice.amount * 100) / 100 : 0,
+    sourcePriceCurrency: validPrice ? validPrice.currency : undefined,
+    priceToman: 0,
   };
   const manual = Number(row.manual_price);
   if (!manual) return snapshot;
@@ -86,13 +90,20 @@ export function withOfferPrice(row: ProductRow, profile = defaultPricing()): Liv
   };
 }
 
+function hasValidPrice(product: LiveProduct): boolean {
+  return (
+    (Number.isFinite(product.sourcePriceAmount) && product.sourcePriceAmount > 0 && Boolean(product.sourcePriceCurrency)) ||
+    Boolean(product.manualPrice && Number.isSafeInteger(product.priceToman) && product.priceToman > 0)
+  );
+}
+
 export function canOrder(product: LiveProduct): boolean {
-  return Boolean(product.deliveryTier && product.available && Number.isSafeInteger(product.priceToman) && product.priceToman > 0 &&
+  return Boolean(product.deliveryTier && product.available && hasValidPrice(product) &&
     (product.manualPrice || (product.offerExpiresAt ?? Infinity) > Date.now()));
 }
 
 export function isCompleteProduct(product: LiveProduct): boolean {
-  return Boolean(product.hasSourceImages && product.available && product.priceToman > 0);
+  return Boolean(product.hasSourceImages && product.available && hasValidPrice(product));
 }
 
 export async function recordProducts(client: PoolClient, offers: CatalogOffer[], observedAt: number) {
@@ -157,7 +168,7 @@ export async function productsByDepartments(
       AND ($4 = 'all' OR snapshot->>'storeId' = $4)
       AND ($5 = 'all' OR snapshot->>'deliveryTier' = $5 OR manual_price IS NOT NULL)
       AND (manual_price IS NOT NULL OR (
-        info->'sourcePrice'->>'currency' = 'AED'
+        info->'sourcePrice'->>'currency' IN ('AED', 'USD', 'EUR', 'GBP')
         AND (info->'sourcePrice'->>'observedAt')::numeric > $6
         AND coalesce((info->'sourcePrice'->>'validUntil')::numeric, $7::numeric) > $8
       ))
@@ -197,7 +208,7 @@ export async function refreshableDepartmentProductIds(
         info->>'hasSourceImages' = 'true'
         AND info->>'version' = $3
         AND (manual_price IS NOT NULL OR (
-          info->'sourcePrice'->>'currency' = 'AED'
+          info->'sourcePrice'->>'currency' IN ('AED', 'USD', 'EUR', 'GBP')
           AND (info->'sourcePrice'->>'observedAt')::numeric > $4
           AND coalesce((info->'sourcePrice'->>'validUntil')::numeric, $5::numeric) > $6
         ))

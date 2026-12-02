@@ -58,6 +58,8 @@ export interface DepartmentInfo {
     | "Waves";
 }
 
+export type SourceCurrency = "AED" | "USD" | "GBP" | "EUR";
+
 interface ProductOffer {
   id: string;
   handle: string;
@@ -76,6 +78,8 @@ interface ProductOffer {
   description: string;
   sourceUrl: string | null;
   offerExpiresAt?: number;
+  sourcePriceAmount: number;
+  sourcePriceCurrency?: SourceCurrency;
   priceToman: number;
   manualPrice?: boolean;
   available: boolean;
@@ -108,6 +112,8 @@ export interface CartItem {
   image: string;
   storeName: string;
   brand: string;
+  sourcePriceAmount: number;
+  sourcePriceCurrency?: SourceCurrency;
   priceToman: number;
   minWeeks: number;
   maxWeeks: number;

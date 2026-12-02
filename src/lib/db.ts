@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS products_department ON products((info->>'departmentId
 CREATE TABLE IF NOT EXISTS orders (
   id uuid PRIMARY KEY, code text UNIQUE NOT NULL, request_hash text NOT NULL,
   full_name text NOT NULL, phone text NOT NULL, city text NOT NULL, address text NOT NULL,
-  total_toman bigint NOT NULL CHECK (total_toman > 0),
+  total_toman bigint NOT NULL CHECK (total_toman >= 0),
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','paid','shipped','delivered','cancelled')),
   tracking_code text NOT NULL DEFAULT '', admin_note text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   order_id uuid NOT NULL REFERENCES orders(id), product_id text NOT NULL REFERENCES products(id),
   title text NOT NULL, store_name text NOT NULL, source_url text,
   quantity integer NOT NULL CHECK (quantity BETWEEN 1 AND 10),
-  unit_toman bigint NOT NULL CHECK (unit_toman > 0), PRIMARY KEY (order_id, product_id)
+  unit_toman bigint NOT NULL CHECK (unit_toman >= 0), PRIMARY KEY (order_id, product_id)
 );
 CREATE TABLE IF NOT EXISTS admin_sessions (
   token_hash text PRIMARY KEY, user_name text NOT NULL, expires_at timestamptz NOT NULL
@@ -125,6 +125,12 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_note text NOT NULL DEFAULT 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS quote_confirmed_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_link_sent_at timestamptz;
 CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, created_at DESC) WHERE user_id IS NOT NULL;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_total_toman_check;
+ALTER TABLE orders ADD CONSTRAINT orders_total_toman_check CHECK (total_toman >= 0);
+ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_unit_toman_check;
+ALTER TABLE order_items ADD CONSTRAINT order_items_unit_toman_check CHECK (unit_toman >= 0);
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS source_price numeric(12, 2) CHECK (source_price IS NULL OR source_price > 0);
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS source_currency text CHECK (source_currency IS NULL OR source_currency IN ('AED','USD','EUR','GBP'));
 CREATE TABLE IF NOT EXISTS order_payment_tokens (
   token_hash text PRIMARY KEY,
   order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -133,6 +139,27 @@ CREATE TABLE IF NOT EXISTS order_payment_tokens (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS order_payment_tokens_order ON order_payment_tokens(order_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS custom_product_requests (
+  id uuid PRIMARY KEY,
+  code text UNIQUE NOT NULL,
+  user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  product_url text NOT NULL,
+  store_host text NOT NULL,
+  quantity integer NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 20),
+  full_name text NOT NULL,
+  phone text NOT NULL,
+  email text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','quoted','ordered','rejected')),
+  quoted_toman bigint CHECK (quoted_toman IS NULL OR quoted_toman > 0),
+  estimated_delivery text NOT NULL DEFAULT '',
+  admin_note text NOT NULL DEFAULT '',
+  quoted_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS custom_product_requests_created_at ON custom_product_requests(created_at DESC, id);
+CREATE INDEX IF NOT EXISTS custom_product_requests_status ON custom_product_requests(status, created_at DESC);
 `;
 
 export async function database(): Promise<Pool> {

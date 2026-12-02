@@ -57,7 +57,7 @@
     outline-offset: 3px;
   }
 
-  :where(#ai-finder, #import-process) {
+  :where(#ai-finder, #import-process, #custom-product-request) {
     scroll-margin-top: 6rem;
   }
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { X, Plus, Minus, Trash, Truck, ArrowLeft, Storefront } from "@phosphor-icons/react";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
-import { formatToman, getEstimatedJalaliRange, toPersianDigits } from "@/lib/format";
+import { formatCurrencyTotals, formatSourcePrice, formatToman, getEstimatedJalaliRange, toPersianDigits } from "@/lib/format";
 
 export function CartDrawer() {
   const { user } = useAuth();
@@ -17,6 +17,7 @@ export function CartDrawer() {
     removeItem,
     totalItems,
     subtotalToman,
+    sourceTotals,
     combinedDeliveryRange,
   } = useCart();
 
@@ -136,7 +137,11 @@ export function CartDrawer() {
 
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-ink">
-                          {formatToman(item.priceToman * item.quantity)}
+                          {item.sourcePriceAmount > 0 && item.sourcePriceCurrency ? (
+                            <bdi dir="ltr">{formatSourcePrice(item.sourcePriceAmount * item.quantity, item.sourcePriceCurrency)}</bdi>
+                          ) : (
+                            formatToman(item.priceToman * item.quantity)
+                          )}
                         </span>
                         <button
                           type="button"
@@ -170,9 +175,21 @@ export function CartDrawer() {
               </div>
             )}
 
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted">جمع برآوردی (شامل ارسال و ترخیص):</span>
-              <span className="text-base font-black text-ink">{formatToman(subtotalToman)}</span>
+            <div className="space-y-1">
+              {sourceTotals.length > 0 && (
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted">جمع قیمت سایت مرجع:</span>
+                  <span className="text-base font-black text-ink">
+                    <bdi dir="ltr">{formatCurrencyTotals(sourceTotals)}</bdi>
+                  </span>
+                </div>
+              )}
+              {subtotalToman > 0 && (
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted">جمع اقلام تومانی:</span>
+                  <span className="text-base font-black text-ink">{formatToman(subtotalToman)}</span>
+                </div>
+              )}
             </div>
 
             <Link

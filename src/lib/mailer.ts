@@ -1,5 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
-import { formatToman, toPersianDigits } from "./format";
+import { formatCurrencyTotals, formatToman, toPersianDigits, type CurrencyTotal } from "./format";
 
 interface SmtpConfig {
   host: string;
@@ -162,16 +162,29 @@ export async function sendOrderReceivedEmail(params: {
   fullName: string;
   orderCode: string;
   totalToman: number;
+  sourceTotals?: CurrencyTotal[];
 }): Promise<boolean> {
   const name = params.fullName.trim() || "مشتری گرامی";
   const subject = `ثبت درخواست سفارش ${params.orderCode} · در انتظار تأیید قیمت`;
+  const hasSourceTotals = Boolean(params.sourceTotals?.length);
+  const formattedSource = hasSourceTotals ? formatCurrencyTotals(params.sourceTotals!) : "";
+  const amountHtml = hasSourceTotals
+    ? `<p style="margin:0 0 12px;">مبلغ کالاها در سایت مرجع: <strong dir="ltr">${escapeHtml(formattedSource)}</strong></p>`
+    : params.totalToman > 0
+      ? `<p style="margin:0 0 12px;">مبلغ برآوردی اولیه: <strong>${escapeHtml(formatToman(params.totalToman))}</strong></p>`
+      : "";
+  const amountText = hasSourceTotals
+    ? `\nمبلغ کالاها در سایت مرجع: ${formattedSource}`
+    : params.totalToman > 0
+      ? `\nمبلغ برآوردی اولیه: ${formatToman(params.totalToman)}`
+      : "";
   const html = `
     <p style="margin:0 0 12px;">سلام ${escapeHtml(name)}،</p>
     <p style="margin:0 0 12px;">درخواست سفارش شما با کد <strong dir="ltr">${escapeHtml(params.orderCode)}</strong> ثبت شد.</p>
-    <p style="margin:0 0 12px;">مبلغ برآوردی اولیه: <strong>${escapeHtml(formatToman(params.totalToman))}</strong></p>
-    <p style="margin:0;">سفارش شما پس از بررسی موجودی و تأیید قیمت نهایی توسط تیم پشتیبانی، آمادهٔ پرداخت می‌شود و لینک پرداخت برایتان ایمیل خواهد شد.</p>
+    ${amountHtml}
+    <p style="margin:0;">سفارش شما پس از بررسی موجودی و تأیید قیمت نهایی تومانی توسط تیم پشتیبانی، آمادهٔ پرداخت می‌شود و لینک پرداخت برایتان ایمیل خواهد شد.</p>
   `;
-  const text = `سلام ${name}\nدرخواست سفارش شما با کد ${params.orderCode} ثبت شد.\nمبلغ برآوردی اولیه: ${formatToman(params.totalToman)}\nپس از بررسی و تأیید قیمت نهایی، لینک پرداخت برایتان ایمیل خواهد شد.`;
+  const text = `سلام ${name}\nدرخواست سفارش شما با کد ${params.orderCode} ثبت شد.${amountText}\nپس از بررسی و تأیید قیمت نهایی تومانی، لینک پرداخت برایتان ایمیل خواهد شد.`;
   return sendEmail(params.to, subject, html, text);
 }
 
@@ -234,4 +247,66 @@ export async function sendPaymentConfirmedEmail(params: {
   `;
   const text = `سلام ${name}\nپرداخت سفارش ${params.orderCode} به مبلغ ${formatToman(params.totalToman)} با موفقیت ثبت شد.${params.bankRef ? `\nکد مرجع بانکی: ${params.bankRef}` : ""}`;
   return sendEmail(params.to, subject, html, text);
+}
+
+export async function sendProductRequestReceivedEmail(params: {
+  to: string;
+  fullName: string;
+  requestCode: string;
+  productUrl: string;
+  storeHost: string;
+  quantity: number;
+}): Promise<boolean> {
+  const name = params.fullName.trim() || "کاربر گرامی";
+  const subject = `ثبت درخواست استعلام کالا ${params.requestCode} در کمپیک`;
+  const html = `
+    <p style="margin:0 0 12px;">سلام ${escapeHtml(name)}،</p>
+    <p style="margin:0 0 12px;">درخواست استعلام کالا با کد پیگیری <strong dir="ltr">${escapeHtml(params.requestCode)}</strong> ثبت شد.</p>
+    <p style="margin:0 0 12px;">فروشگاه مرجع: <strong dir="ltr">${escapeHtml(params.storeHost)}</strong> · تعداد: <strong>${escapeHtml(toPersianDigits(params.quantity))} عدد</strong></p>
+    <p style="margin:0 0 12px;font-size:12px;color:#5b6861;">نشانی محصول:<br /><span dir="ltr" style="word-break:break-all;">${escapeHtml(params.productUrl)}</span></p>
+    <p style="margin:0;">تیم ما موجودی، قیمت نهایی تومانی و زمان تحویل کالا را بررسی کرده و نتیجه را به شما اعلام می‌کند.</p>
+  `;
+  const text = `سلام ${name}\nدرخواست استعلام کالا با کد پیگیری ${params.requestCode} ثبت شد.\nفروشگاه مرجع: ${params.storeHost}\nتعداد: ${params.quantity} عدد\nنشانی محصول: ${params.productUrl}\nتیم ما موجودی، قیمت نهایی تومانی و زمان تحویل را بررسی کرده و به شما اعلام می‌کند.`;
+  return sendEmail(params.to, subject, html, text);
+}
+
+export async function sendProductRequestQuoteEmail(params: {
+  to: string;
+  fullName: string;
+  requestCode: string;
+  productUrl: string;
+  quotedToman: number | null;
+  estimatedDelivery: string;
+  adminNote: string;
+}): Promise<boolean> {
+  const name = params.fullName.trim() || "کاربر گرامی";
+  const subject = `اعلام قیمت و زمان تحویل درخواست ${params.requestCode}`;
+  const priceHtml = params.quotedToman
+    ? `<p style="margin:0 0 10px;">قیمت نهایی برآوردشده: <strong>${escapeHtml(formatToman(params.quotedToman))}</strong></p>`
+    : "";
+  const deliveryHtml = params.estimatedDelivery.trim()
+    ? `<p style="margin:0 0 10px;">زمان تقریبی تحویل: <strong>${escapeHtml(params.estimatedDelivery.trim())}</strong></p>`
+    : "";
+  const noteHtml = params.adminNote.trim()
+    ? `<p style="margin:0 0 12px;padding:12px;background:#f4f2ec;border-radius:10px;">${escapeHtml(params.adminNote.trim())}</p>`
+    : "";
+  const html = `
+    <p style="margin:0 0 12px;">سلام ${escapeHtml(name)}،</p>
+    <p style="margin:0 0 14px;">نتیجهٔ بررسی درخواست استعلام کالا با کد <strong dir="ltr">${escapeHtml(params.requestCode)}</strong> آماده شد:</p>
+    ${priceHtml}
+    ${deliveryHtml}
+    ${noteHtml}
+    <p style="margin:0 0 14px;font-size:12px;color:#5b6861;">نشانی محصول:<br /><span dir="ltr" style="word-break:break-all;">${escapeHtml(params.productUrl)}</span></p>
+    <p style="margin:0;">در صورت تمایل به ثبت نهایی سفارش، می‌توانید با پشتیبانی کمپیک در ارتباط باشید.</p>
+  `;
+  const lines = [
+    `سلام ${name}`,
+    `نتیجه بررسی درخواست استعلام کالا با کد ${params.requestCode} آماده شد:`,
+    params.quotedToman ? `قیمت نهایی برآوردشده: ${formatToman(params.quotedToman)}` : "",
+    params.estimatedDelivery.trim() ? `زمان تقریبی تحویل: ${params.estimatedDelivery.trim()}` : "",
+    params.adminNote.trim() ? `توضیح: ${params.adminNote.trim()}` : "",
+    `نشانی محصول: ${params.productUrl}`,
+    "در صورت تمایل به ثبت نهایی سفارش، می‌توانید با پشتیبانی کمپیک در ارتباط باشید.",
+  ].filter(Boolean);
+  return sendEmail(params.to, subject, html, lines.join("\n"));
 }

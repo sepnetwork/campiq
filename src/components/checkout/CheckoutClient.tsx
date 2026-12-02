@@ -6,7 +6,7 @@ import { CheckCircle, MapPin, Plus, ShieldCheck, Truck } from "@phosphor-icons/r
 import type { UserAddress } from "@/lib/addresses";
 import type { AuthUser } from "@/lib/user-auth";
 import { useCart } from "@/context/CartContext";
-import { formatToman, getEstimatedJalaliRange, toPersianDigits } from "@/lib/format";
+import { formatCurrencyTotals, formatSourcePrice, formatToman, getEstimatedJalaliRange, toPersianDigits } from "@/lib/format";
 import { AddressFields, EMPTY_ADDRESS_FORM, type AddressFormValues } from "@/components/account/AddressFields";
 
 export function CheckoutClient({
@@ -16,7 +16,7 @@ export function CheckoutClient({
   user: AuthUser;
   initialAddresses: UserAddress[];
 }) {
-  const { items, subtotalToman, combinedDeliveryRange, applyServerPrices, clearCart } = useCart();
+  const { items, subtotalToman, sourceTotals, combinedDeliveryRange, applyServerPrices, clearCart } = useCart();
   const [addresses] = useState<UserAddress[]>(initialAddresses);
   const [selectedAddressId, setSelectedAddressId] = useState<string>(
     initialAddresses.find((a) => a.isDefault)?.id ?? initialAddresses[0]?.id ?? "new"
@@ -43,11 +43,20 @@ export function CheckoutClient({
     const useSaved = selectedAddressId !== "new";
     const payload: Record<string, unknown> = {
       id: (orderId.current ??= crypto.randomUUID()),
-      items: items.map((item) => ({
-        productId: item.productId,
-        quantity: item.quantity,
-        expectedUnitToman: item.priceToman,
-      })),
+      items: items.map((item) =>
+        item.sourcePriceAmount > 0 && item.sourcePriceCurrency
+          ? {
+              productId: item.productId,
+              quantity: item.quantity,
+              expectedSourcePrice: item.sourcePriceAmount,
+              expectedSourceCurrency: item.sourcePriceCurrency,
+            }
+          : {
+              productId: item.productId,
+              quantity: item.quantity,
+              expectedUnitToman: item.priceToman,
+            }
+      ),
     };
 
     if (useSaved) {
@@ -306,7 +315,11 @@ export function CheckoutClient({
                     </p>
                   </div>
                   <span className="text-xs sm:text-sm font-bold text-ink shrink-0">
-                    {formatToman(item.priceToman * item.quantity)}
+                    {item.sourcePriceAmount > 0 && item.sourcePriceCurrency ? (
+                      <bdi dir="ltr">{formatSourcePrice(item.sourcePriceAmount * item.quantity, item.sourcePriceCurrency)}</bdi>
+                    ) : (
+                      formatToman(item.priceToman * item.quantity)
+                    )}
                   </span>
                 </li>
               ))}
@@ -325,15 +338,27 @@ export function CheckoutClient({
               </div>
             )}
 
-            <div className="border-t border-rule pt-3 flex items-center justify-between">
-              <span className="text-sm text-muted">مبلغ برآوردی (شامل ارسال و ترخیص):</span>
-              <span className="text-lg font-black text-ink">{formatToman(subtotalToman)}</span>
+            <div className="border-t border-rule pt-3 space-y-1">
+              {sourceTotals.length > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted">جمع قیمت سایت مرجع:</span>
+                  <span className="text-lg font-black text-ink">
+                    <bdi dir="ltr">{formatCurrencyTotals(sourceTotals)}</bdi>
+                  </span>
+                </div>
+              )}
+              {subtotalToman > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted">جمع اقلام تومانی:</span>
+                  <span className="text-lg font-black text-ink">{formatToman(subtotalToman)}</span>
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl bg-stage p-3.5 text-xs text-ink leading-relaxed flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-pine shrink-0 mt-0.5" />
               <span>
-                پرداخت در این مرحله انجام نمی‌شود. پس از بررسی و تأیید قیمت نهایی توسط مدیریت، لینک پرداخت به ایمیل شما ارسال خواهد شد.
+                پرداخت در این مرحله انجام نمی‌شود. پس از بررسی سفارش و تعیین قیمت نهایی تومانی توسط مدیریت، لینک پرداخت به ایمیل شما ارسال خواهد شد.
               </span>
             </div>
 

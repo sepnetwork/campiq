@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { loginAdmin, logoutAdmin, requireAdmin } from "@/lib/admin-auth";
 import { database, transaction } from "@/lib/db";
 import { issueAndEmailPaymentLink, NEXT_ORDER_STATUSES, normalizeDigits, revokeOrderPaymentTokens, type OrderStatus } from "@/lib/orders";
+import { sendProductRequestQuoteEmail } from "@/lib/mailer";
+import { PRODUCT_REQUEST_STATUS_LABELS, updateProductRequest, type ProductRequestStatus } from "@/lib/product-requests";
 import { navasanRates, pricingProfile, storePricingProfile } from "@/lib/pricing-profile";
 
 function field(data: FormData, key: string) {
@@ -69,7 +71,11 @@ export async function saveOrder(data: FormData) {
       UPDATE orders SET status = $1, tracking_code = $2, admin_note = $3,
         quote_confirmed_at = CASE WHEN $5 THEN now() ELSE quote_confirmed_at END,
         updated_at = now()
-      WHERE id::text = $4 AND ($1 <> 'cancelled' OR NOT EXISTS (
+      WHERE id::text = $4
+        AND (NOT $5 OR (total_toman > 0 AND NOT EXISTS (
+          SELECT 1 FROM order_items WHERE order_id = orders.id AND unit_toman <= 0
+        )))
+        AND ($1 <> 'cancelled' OR NOT EXISTS (
         SELECT 1 FROM payments WHERE order_id = orders.id AND NOT sandbox AND state IN ('creating','pending','verified','review')
       ))
     `, [status, tracking, note, id, confirmedNow])).rowCount;
@@ -206,4 +212,67 @@ export async function refreshExchangeRates() {
     success = true;
   } catch { /* Keep saved rates when the provider is unavailable. */ }
   redirect("/admin/settings" + (success ? "?saved=1" : "?ratesError=1"));
+}
+
+export async function saveProductRequest(data: FormData) {
+  await requireAdmin();
+  const id = field(data, "id");
+  const q = field(data, "q").slice(0, 100);
+  const filterStatus = field(data, "filterStatus");
+  const status = field(data, "status") as ProductRequestStatus;
+  const quotedRaw = normalizeDigits(field(data, "quotedToman")).replace(/[,،٬]/g, "");
+  const estimatedDelivery = field(data, "estimatedDelivery");
+  const adminNote = field(data, "adminNote");
+  const notify = field(data, "notify") === "1";
+
+  const backParams = new URLSearchParams({ view: "requests" });
+  if (q) backParams.set("q", q);
+  if (filterStatus && Object.hasOwn(PRODUCT_REQUEST_STATUS_LABELS, filterStatus)) {
+    backParams.set("status", filterStatus);
+  }
+  const returnTo = "/admin?" + backParams.toString();
+
+  if (
+    !/^[\da-f-]{36}$/i.test(id) ||
+    !Object.hasOwn(PRODUCT_REQUEST_STATUS_LABELS, status) ||
+    (quotedRaw && !/^[1-9]\d{0,11}$/.test(quotedRaw)) ||
+    estimatedDelivery.length > 120 ||
+    adminNote.length > 1000
+  ) {
+    redirect(returnTo + "&error=1");
+  }
+
+  const quotedToman = quotedRaw ? Number(quotedRaw) : null;
+  if (quotedToman !== null && !Number.isSafeInteger(quotedToman * 10)) {
+    redirect(returnTo + "&error=1");
+  }
+
+  const updated = await updateProductRequest({
+    id,
+    status,
+    quotedToman,
+    estimatedDelivery,
+    adminNote,
+  });
+  if (!updated) {
+    redirect(returnTo + "&error=1");
+  }
+
+  if (notify) {
+    if (!updated.email) {
+      redirect(returnTo + "&mailError=1");
+    }
+    const sent = await sendProductRequestQuoteEmail({
+      to: updated.email,
+      fullName: updated.full_name,
+      requestCode: updated.code,
+      productUrl: updated.product_url,
+      quotedToman: updated.quoted_toman ? Number(updated.quoted_toman) : null,
+      estimatedDelivery: updated.estimated_delivery,
+      adminNote: updated.admin_note,
+    });
+    redirect(returnTo + (sent ? "&mailSent=1" : "&mailError=1"));
+  }
+
+  redirect(returnTo + "&saved=1");
 }

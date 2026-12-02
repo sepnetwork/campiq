@@ -32,6 +32,8 @@ export async function GET() {
       storeName: item.store_name,
       quantity: item.quantity,
       unitToman: Number(item.unit_toman),
+      sourcePrice: item.source_price != null ? Number(item.source_price) : null,
+      sourceCurrency: item.source_currency ?? null,
     })),
   }));
   return NextResponse.json({ orders }, { headers: { "Cache-Control": "no-store" } });

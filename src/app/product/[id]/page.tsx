@@ -5,7 +5,7 @@ import { cache } from "react";
 import { ProductGallery } from "@/components/ProductGallery";
 import { ProductPurchase } from "@/components/ProductPurchase";
 import { DEPARTMENTS } from "@/config/uae-stores";
-import { formatToman, toPersianDigits } from "@/lib/format";
+import { formatSourcePrice, formatToman, toPersianDigits } from "@/lib/format";
 import { storedProductContent } from "@/lib/product-content";
 import { completeProducts } from "@/lib/product-enrichment-queue";
 import { storeProduct } from "@/lib/store-product";
@@ -74,6 +74,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const department = DEPARTMENTS.find(({ id }) => id === product.departmentId);
   const orderable = canOrder(product);
   const expired = (product.offerExpiresAt ?? Infinity) <= Date.now();
+  const hasSource = product.sourcePriceAmount > 0 && Boolean(product.sourcePriceCurrency);
   return (
     <section className="mx-auto max-w-7xl space-y-9 px-4 py-8 sm:px-7">
       <Link href="/shop" className="inline-flex text-sm font-bold text-ember hover:underline">بازگشت به فروشگاه</Link>
@@ -84,13 +85,30 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
           <h1 className="text-2xl font-black leading-snug sm:text-4xl" dir="auto">{title}</h1>
           {orderable ? (
             <div className="space-y-1">
-              <p className="text-2xl font-black">{formatToman(product.priceToman)}</p>
-              <p className="text-sm text-muted">با تحویل در ایران · {toPersianDigits(product.minWeeks ?? 0)} تا {toPersianDigits(product.maxWeeks ?? 0)} هفته</p>
+              <p className="text-2xl font-black">
+                {hasSource ? (
+                  <bdi dir="ltr">{formatSourcePrice(product.sourcePriceAmount, product.sourcePriceCurrency!)}</bdi>
+                ) : (
+                  formatToman(product.priceToman)
+                )}
+              </p>
+              <p className="text-sm text-muted">
+                {hasSource ? "قیمت اصلی فروشگاه مرجع" : "با تحویل در ایران"} · تحویل در ایران در {toPersianDigits(product.minWeeks ?? 0)} تا {toPersianDigits(product.maxWeeks ?? 0)} هفته
+              </p>
+              {hasSource && (
+                <p className="text-xs text-muted">قیمت نهایی تومانی پس از ثبت درخواست سفارش و بررسی اعلام می‌شود.</p>
+              )}
             </div>
-          ) : !expired && product.priceToman > 0 ? (
+          ) : !expired && (hasSource || product.priceToman > 0) ? (
             <div className="space-y-1">
-              <p className="text-2xl font-black">{formatToman(product.priceToman)}</p>
-              <p className="text-sm text-muted">قیمت با تحویل در ایران · امکان ارسال نیاز به استعلام دارد.</p>
+              <p className="text-2xl font-black">
+                {hasSource ? (
+                  <bdi dir="ltr">{formatSourcePrice(product.sourcePriceAmount, product.sourcePriceCurrency!)}</bdi>
+                ) : (
+                  formatToman(product.priceToman)
+                )}
+              </p>
+              <p className="text-sm text-muted">قیمت اصلی فروشگاه مرجع · امکان ارسال نیاز به استعلام دارد.</p>
             </div>
           ) : !expired && <p className="rounded-xl bg-stage p-3 text-sm">برای قیمت این کالا به فروشگاه مرجع مراجعه کن.</p>}
           {expired && !orderable && <p className="rounded-xl bg-stage p-3 text-sm">قیمت در حال به‌روزرسانی است.</p>}

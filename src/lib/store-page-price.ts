@@ -2,10 +2,30 @@ import type { CheerioAPI } from "cheerio";
 import type { UaeStoreId } from "@/types/product";
 import type { ProductContent } from "@/types/product-content";
 import { readOfferTiming } from "./offer-timing";
-import { parseListedPrice } from "./pricing";
+import { parseListedPrice, type OfferCurrency } from "./pricing";
 import { storeProduct } from "./store-product";
 
 type StoreProduct = NonNullable<ReturnType<typeof storeProduct>>;
+
+const SUPPORTED_CURRENCIES: Record<string, OfferCurrency> = {
+  AED: "AED",
+  USD: "USD",
+  EUR: "EUR",
+  GBP: "GBP",
+};
+
+function normalizeCurrency(raw: unknown): OfferCurrency | null {
+  if (typeof raw !== "string") return null;
+  return SUPPORTED_CURRENCIES[raw.trim().toUpperCase()] ?? null;
+}
+
+function detectCurrencyFromText(raw: string): OfferCurrency | null {
+  if (/(\uE001|\bAED\b|\bDhs?\.?|د\.\s*إ\.?)/i.test(raw)) return "AED";
+  if (/(US\s*\$|\bUSD\b|(?<![A-Z])\$)/i.test(raw)) return "USD";
+  if (/(€|\bEUR\b)/i.test(raw)) return "EUR";
+  if (/(£|\bGBP\b)/i.test(raw)) return "GBP";
+  return null;
+}
 
 const currentPrice: Partial<Record<UaeStoreId, string>> = {
   adventurehq: ".product__price .price__current, .product-pricing .price__current",
@@ -22,14 +42,20 @@ const stockSelectors: Partial<Record<UaeStoreId, string>> = {
   sharafdg: ".product-summary .stock",
 };
 
-function offerAmount(raw: unknown, explicit: boolean) {
+function offerAmount(raw: unknown, currency: OfferCurrency, explicit: boolean) {
   if (typeof raw !== "string" && typeof raw !== "number") return 0;
-  const value = String(raw).trim().replace(/\uE001/g, "AED ")
-    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
-    .replace(/\u066B/g, ".").replace(/\u066C/g, ",")
-    .replace(/([\d.,]+)\s*(AED|Dhs?\.?|د\.\s*إ\.?)$/i, "$2 $1");
-  if (!/^(?:(?:AED|Dhs?\.?|د\.\s*إ\.?)\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?$/i.test(value)) return 0;
-  return parseListedPrice(value.replace(/^AED(?=\d)/i, "AED "), "AED", explicit);
+  let value = String(raw).trim()
+    .replace(/\uE001/g, "AED ")
+    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15));
+  if (currency !== "EUR") {
+    value = value.replace(/\u066B/g, ".").replace(/\u066C/g, ",");
+  } else {
+    value = value.replace(/\u066B/g, ",").replace(/\u066C/g, ".");
+  }
+  value = value
+    .replace(/([\d.,]+)\s*(AED|Dhs?\.?|د\.\s*إ\.?|USD|US\s*\$|\$|EUR|€|GBP|£)$/i, "$2 $1")
+    .replace(/^(AED|USD|EUR|GBP)(?=\d)/i, "$1 ");
+  return parseListedPrice(value, currency, explicit);
 }
 
 function matchesOfferUrl(value: unknown, page: StoreProduct) {
@@ -54,7 +80,7 @@ export function storePagePrice(
   if (page.store.directConnector === "shopify" && unavailable.test(
     $("form[action*='/cart/add'] button[name='add'][disabled], .product-form--atc-button[disabled]").text(),
   )) return;
-  const amounts = new Set<number>();
+  const entries = new Map<string, { currency: OfferCurrency; amount: number }>();
   const originalAmounts = new Set<number>();
   let validUntil = Infinity;
   let declared = false;
@@ -65,40 +91,44 @@ export function storePagePrice(
       if (!matchesOfferUrl(offer.url ?? product.url ?? product["@id"], page)) continue;
       if (String(offer["@type"] ?? "").includes("AggregateOffer")) continue;
       declared = true;
-      if (offer.priceCurrency !== "AED" || unavailable.test(String(offer.availability ?? ""))) continue;
+      const offerCurrency = normalizeCurrency(offer.priceCurrency);
+      if (!offerCurrency || unavailable.test(String(offer.availability ?? ""))) continue;
       const { startsAt, endsAt, originalPrice } = readOfferTiming(offer);
       if ((startsAt !== null && startsAt > observedAt) || (endsAt !== null && endsAt <= observedAt)) continue;
-      const amount = offerAmount(offer.price, true);
+      const amount = offerAmount(offer.price, offerCurrency, true);
       if (amount) {
-        amounts.add(amount);
-        const original = offerAmount(originalPrice, true);
+        entries.set(`${offerCurrency}:${amount}`, { currency: offerCurrency, amount });
+        const original = offerAmount(originalPrice, offerCurrency, true);
         if (original > amount) originalAmounts.add(original);
         validUntil = Math.min(validUntil, endsAt ?? Infinity);
       }
     }
   }
 
-  if (!declared && !page.variant && !amounts.size) {
-    const currency = $("meta[property='product:price:currency']").attr("content");
+  if (!declared && !page.variant && !entries.size) {
+    const currency = normalizeCurrency($("meta[property='product:price:currency']").attr("content"));
     const stock = $("meta[property='product:availability']").attr("content") ?? "";
     if (unavailable.test(stock)) return;
     const productMeta = $("meta[property='og:type']").attr("content") === "product";
-    if (currency === "AED" && productMeta && page.store.id !== "dragonmart") {
-      const amount = offerAmount($("meta[property='product:price:amount']").attr("content"), true);
-      if (amount) amounts.add(amount);
+    if (currency && productMeta && page.store.id !== "dragonmart") {
+      const amount = offerAmount($("meta[property='product:price:amount']").attr("content"), currency, true);
+      if (amount) entries.set(`${currency}:${amount}`, { currency, amount });
     }
     const selector = currentPrice[page.store.id];
-    if (!amounts.size && selector) $(selector).each((_, node) => {
-      const amount = offerAmount($(node).text(), false);
-      if (amount) amounts.add(amount);
+    if (!entries.size && selector) $(selector).each((_, node) => {
+      const text = $(node).text();
+      const detected = detectCurrencyFromText(text) ?? "AED";
+      const amount = offerAmount(text, detected, false);
+      if (amount) entries.set(`${detected}:${amount}`, { currency: detected, amount });
     });
   }
 
-  if (amounts.size !== 1) return;
+  if (entries.size !== 1) return;
+  const [{ currency, amount }] = [...entries.values()];
   return {
-    amount: [...amounts][0],
+    amount,
     originalAmount: originalAmounts.size === 1 ? [...originalAmounts][0] : undefined,
-    currency: "AED",
+    currency,
     observedAt,
     validUntil: Number.isFinite(validUntil) ? validUntil : undefined,
   };

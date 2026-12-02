@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MagnifyingGlass, X, ArrowLeft, CircleNotch } from "@phosphor-icons/react";
 import type { LiveProduct } from "@/types/product";
-import { formatTemperatureC, formatToman } from "@/lib/format";
+import { formatSourcePrice, formatTemperatureC, formatToman } from "@/lib/format";
 import { ComfortSearchNotice } from "./ComfortSearchNotice";
 
 interface SearchModalProps {
@@ -153,7 +153,11 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                       <p className="text-xs text-muted mt-0.5">دمای راحتی {formatTemperatureC(product.comfortTemperatureC)}</p>
                     )}
                     <p className="text-xs font-bold text-ember mt-0.5">
-                      {formatToman(product.priceToman)}
+                      {product.sourcePriceAmount > 0 && product.sourcePriceCurrency ? (
+                        <bdi dir="ltr">{formatSourcePrice(product.sourcePriceAmount, product.sourcePriceCurrency)}</bdi>
+                      ) : (
+                        formatToman(product.priceToman)
+                      )}
                     </p>
                   </div>
                   <ArrowLeft className="w-4 h-4 text-muted shrink-0" />
@@ -163,7 +167,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
           </div>
 
           <div className="px-4 sm:px-5 py-3 bg-canvas border-t border-rule flex items-center justify-between text-xs text-muted">
-            <span>قیمت با تحویل در ایران</span>
+            <span>قیمت اصلی فروشگاه مرجع</span>
             <Link
               href={query.trim() ? `/shop?q=${encodeURIComponent(query.trim())}#shop-results` : "/shop#shop-results"}
               onClick={onClose}
